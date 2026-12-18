@@ -141,6 +141,7 @@ install_dependencies() {
         "libisl-dev"
         "zlib1g-dev"
         "cmake"
+        "libexpat1-dev"
     )
     local to_install=()
 
