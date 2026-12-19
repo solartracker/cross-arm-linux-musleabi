@@ -1777,9 +1777,10 @@ fi
 ################################################################################
 # Done compiling the toolchain
 #
+) #END sub-shell
+
 on_build_finished
 
-) #END sub-shell
 set +x
 echo ""
 echo "[*] Finished compiling."
