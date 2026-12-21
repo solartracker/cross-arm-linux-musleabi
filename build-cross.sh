@@ -1315,7 +1315,6 @@ archive_build_directory()
 #        return 1
 #    fi
 
-    (
     cd "${PARENT_DIR}" || return 1
     shopt -s nullglob globstar
 
@@ -1325,14 +1324,11 @@ archive_build_directory()
             --exclude="${build_subdir}/packager" \
             --transform "s|^${build_subdir}|${build_subdir}-${HOST_CPU}+git-${repo_version}${repo_modified}|" \
             -C "${PARENT_DIR}" \
-            "${build_subdir}/${TARGET}" \
-            "${build_subdir}/"*"/${TARGET}" \
-            "${build_subdir}/"*"/${TARGET}-"* \
+            "${build_subdir}/"**"/${TARGET}" \
+            "${build_subdir}/"**"/${TARGET}-"* \
             -cv | xz -zc -7e -T0 >"${temp_path}"; then
         return 1
     fi
-    )
-
 
     touch -d "${timestamp}" "${temp_path}" || return 1
     chmod 644 "${temp_path}" || return 1
