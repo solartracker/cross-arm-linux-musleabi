@@ -1,8 +1,8 @@
 #!/bin/bash
 ################################################################################
-# build-arm-linux-musleabi.sh
+# build-cross.sh
 #
-# Builds a cross-compiler for ARMv7 soft-float musl libc
+# Builds a cross-compiler targeting ARM-based devices
 #
 # NOTE: Compiling GCC on a Raspberry Pi can generate significant heat, often
 # exceeding 80°C in stock cases. Upgrading to an aluminum case with copper shims
@@ -37,9 +37,18 @@
 ################################################################################
 
 main() {
-export TARGET=arm-linux-musleabi
-RELEASE_VERSION=0.2.2
+#export TARGET=arm-linux-musleabi     # 32-bit ARMv7 soft-float + musl libc
+#export TARGET=arm-linux-musleabihf   # 32-bit ARMv7 hard-float + musl libc
+#export TARGET=aarch64-linux-musl     # 64-bit ARMv8 + musl libc
+
+RELEASE_VERSION=0.3.0
 HOST_CPU="$(uname -m)"
+ARCHIVE_BASENAME="cross-${TARGET}-${HOST_CPU}"
+
+if [ -z "${TARGET}" ]; then
+    printf '\nNo target system: "%s"\n\n' "${TARGET}"
+    return 1
+fi
 
 CROSSBUILD_DIR="${SCRIPT_DIR}-build"
 TARGET_DIR="${CROSSBUILD_DIR}/${TARGET}"
@@ -55,10 +64,27 @@ READELF=readelf
 
 case "${HOST_CPU}" in
     armv7l)
-        ARCH_NATIVE=true
+        case "${TARGET}" in
+            arm-linux-musleabi|arm-linux-musleabihf)
+                NATIVE_TARGET=true
+                ;;
+            *)
+                NATIVE_TARGET=false
+                ;;
+        esac
+        ;;
+    aarch64)
+        case "${TARGET}" in
+            aarch64-linux-musl)
+                NATIVE_TARGET=true
+                ;;
+            *)
+                NATIVE_TARGET=false
+                ;;
+        esac
         ;;
     *)
-        ARCH_NATIVE=false
+        NATIVE_TARGET=false
         ;;
 esac
 
@@ -964,7 +990,7 @@ update_patch_library() {
 
 check_static() {
     ldd() {
-        if ${ARCH_NATIVE}; then
+        if ${NATIVE_TARGET}; then
             "${PREFIX}/lib/libc.so" --list "$@"
         else
             true
@@ -1211,8 +1237,11 @@ append_version_info() {
 
 archive_build_directory()
 ( # BEGIN sub-shell
-    [ -n "$1" ]            || return 1
-    [ -n "$2" ]            || return 1
+    [ -n "$1" ]                  || return 1
+    [ -n "$2" ]                  || return 1
+    [ -n "${HOST_CPU}" ]         || return 1
+    [ -n "${REPO_VERSION}" ]     || return 1
+    [ -n "${REPO_TIMESTAMP}" ]   || return 1
 
     local repo_dir="$1"
     local build_dir="$2"
@@ -1226,13 +1255,12 @@ archive_build_directory()
     local repo_version="${REPO_VERSION}"
     local timestamp="${REPO_TIMESTAMP}"
     local repo_dirty="${REPO_DIRTY}"
-    local host_cpu="$(uname -m)"
 
     [ -d "${build_dir}" ] || return 1
     [ "${repo_dirty}" = "yes" ] && repo_modified="-modified"
 
     timestamp_utc="$(date -u -d "${timestamp}" '+%Y%m%d%H%M%S')"
-    repo_filename="${repo_subdir}-${host_cpu}-${timestamp_utc}${repo_modified}.tar.xz"
+    repo_filename="${ARCHIVE_BASENAME}-${timestamp_utc}${repo_modified}.tar.xz"
     cached_path="${CACHED_DIR}/${repo_filename}"
     [ -z "${repo_modified}" ] && [ -f "${cached_path}" ] && return 0
 
@@ -1247,7 +1275,7 @@ archive_build_directory()
             --exclude="${build_subdir}/src" \
             --exclude="${build_subdir}/stage" \
             --exclude="${build_subdir}/packager" \
-            --transform "s|^${build_subdir}|${build_subdir}-${host_cpu}+git-${repo_version}${repo_modified}|" \
+            --transform "s|^${build_subdir}|${build_subdir}-${HOST_CPU}+git-${repo_version}${repo_modified}|" \
             -C "${PARENT_DIR}" "${build_subdir}" \
             -cv | xz -zc -7e -T0 >"${temp_path}"; then
         return 1
@@ -1260,7 +1288,7 @@ archive_build_directory()
     sign_file "${cached_path}" # done
 
     # create link designed to behave just like the downloaded release asset
-    local release_filename="${repo_subdir}-${host_cpu}-${RELEASE_VERSION}.tar.xz"
+    local release_filename="${ARCHIVE_BASENAME}-${RELEASE_VERSION}.tar.xz"
     local release_path="${CACHED_DIR}/${release_filename}"
     ln -sfn "${repo_filename}" "${release_path}"
     ln -sfn "${repo_filename}.sum" "${release_path}.sum"
@@ -1528,14 +1556,31 @@ fi
 )
 
 ################################################################################
-# linux-2.6.36.4
+# linux headers
 (
+case "${TARGET}" in
+    arm-linux-musleabi|arm-linux-musleabihf)
+        LINUX_VERSION=2.6.36.4
+        LINUX_ARCH=arm
+        LINUX_HASH=70d124743041974e1220fb39465627ded1df0fdd46da6cd74f6e3da414194d03
+        ;;
+    aarch64-linux-musl)
+        LINUX_VERSION=3.7
+        LINUX_ARCH=arm64
+        LINUX_HASH=60a64d0bf76eeec3355f115c577935757b84629c8c129ce5b8bb02075f6b9458
+        ;;
+    *)
+        printf '\nUnrecognized target: "%s"\n\n' "${TARGET}"
+        exit 1
+        ;;
+esac
+
 PKG_NAME=linux
-PKG_VERSION=2.6.36.4
+PKG_VERSION=${LINUX_VERSION}
 PKG_SOURCE="${PKG_NAME}-${PKG_VERSION}.tar.xz"
 PKG_SOURCE_URL="https://www.kernel.org/pub/linux/kernel/v$(echo "$PKG_VERSION" | cut -d. -f1,2)/${PKG_SOURCE}"
 PKG_SOURCE_SUBDIR="${PKG_NAME}-${PKG_VERSION}"
-PKG_HASH="70d124743041974e1220fb39465627ded1df0fdd46da6cd74f6e3da414194d03"
+PKG_HASH=${LINUX_HASH}
 
 mkdir -p "${SRC_ROOT}/${PKG_NAME}"
 cd "${SRC_ROOT}/${PKG_NAME}"
@@ -1548,7 +1593,7 @@ if [ ! -f "${PKG_SOURCE_SUBDIR}/__package_installed" ]; then
     unpack_archive "${PKG_SOURCE}" "${PKG_SOURCE_SUBDIR}"
     cd "${PKG_SOURCE_SUBDIR}"
 
-    make ARCH=arm INSTALL_HDR_PATH="${SYSROOT}/usr" headers_install
+    make ARCH="${LINUX_ARCH}" INSTALL_HDR_PATH="${SYSROOT}/usr" headers_install
 
     touch "__package_installed"
 fi
@@ -1664,7 +1709,24 @@ if [ ! -f "${PKG_BUILD_SUBDIR}/__package_installed" ]; then
     mkdir "${PKG_BUILD_SUBDIR}"
     cd "${PKG_BUILD_SUBDIR}"
 
+    case "${TARGET}" in
+        arm-linux-musleabi)
+            MUSL_CFLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfloat-abi=soft -mabi=aapcs-linux"
+            ;;
+        arm-linux-musleabihf)
+            MUSL_CFLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfpu=vfpv3-d16 -mfloat-abi=hard -mabi=aapcs-linux"
+            ;;
+        aarch64-linux-musl)
+            MUSL_CFLAGS="-march=armv8-a -mtune=generic -mabi=lp64"
+            ;;
+        *)
+            printf '\nUnrecognized target: "%s"\n\n' "${TARGET}"
+            exit 1
+            ;;
+    esac
+
     export CROSS_COMPILE=${CROSS_PREFIX}
+    export CFLAGS="${MUSL_CFLAGS}"
 
     ../${PKG_SOURCE_SUBDIR}/configure \
         --target=${TARGET} \
@@ -1697,6 +1759,25 @@ if [ ! -f "${PKG_BUILD_SUBDIR}/__package_installed" ]; then
     mkdir "${PKG_BUILD_SUBDIR}"
     cd "${PKG_BUILD_SUBDIR}"
 
+    case "${TARGET}" in
+        arm-linux-musleabi)
+            GCC_OPT="--with-arch=armv7-a --with-tune=cortex-a9 --with-float=soft --with-abi=aapcs-linux"
+            GCC_CXX_FLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfloat-abi=soft -mabi=aapcs-linux"
+            ;;
+        arm-linux-musleabihf)
+            GCC_OPT="--with-arch=armv7-a --with-tune=cortex-a9 --with-fpu=vfpv3-d16 --with-float=hard --with-abi=aapcs-linux"
+            GCC_CXX_FLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfpu=vfpv3-d16 -mfloat-abi=hard -mabi=aapcs-linux"
+            ;;
+        aarch64-linux-musl)
+            GCC_OPT="--with-arch=armv8-a --with-tune=generic --with-abi=lp64"
+            GCC_CXX_FLAGS="-march=armv8-a -mtune=generic -mabi=lp64"
+            ;;
+        *)
+            printf '\nUnrecognized target: "%s"\n\n' "${TARGET}"
+            exit 1
+            ;;
+    esac
+
     ../${PKG_SOURCE_SUBDIR}/configure \
         --target=${TARGET} \
         --prefix="${PREFIX}" \
@@ -1707,8 +1788,7 @@ if [ ! -f "${PKG_BUILD_SUBDIR}/__package_installed" ]; then
         --disable-multilib \
         --disable-nls \
         --disable-libsanitizer \
-        --with-arch=armv7-a --with-tune=cortex-a9 --with-float=soft --with-abi=aapcs-linux \
-        --enable-cxx-flags='-march=armv7-a -mtune=cortex-a9 -marm -mfloat-abi=soft -mabi=aapcs-linux' \
+        ${GCC_OPT} "--enable-cxx-flags=${GCC_CXX_FLAGS}" \
     || handle_configure_error $?
 
     $MAKE
@@ -1843,14 +1923,14 @@ echo ""
 echo "Environment variables for cross-compiling:"
 echo ""
 echo "export PREFIX=\"${CROSSBUILD_DIR}\""
-echo "export TARGET=arm-linux-musleabi"
+echo "export TARGET=${TARGET}"
 echo 'export PATH="${PREFIX}/bin:${PATH}"'
 echo ""
 echo "Usage examples:"
 echo ""
-echo "arm-linux-musleabi-gcc -static hello.c -o hello"
+echo "${CROSS_PREFIX}gcc -static hello.c -o hello"
 echo "    -OR-"
-echo "arm-linux-musleabi-gcc hello.c -o hello"
+echo "${CROSS_PREFIX}gcc hello.c -o hello"
 echo ""
 
 return 0
