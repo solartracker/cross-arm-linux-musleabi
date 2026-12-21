@@ -1320,6 +1320,9 @@ archive_build_directory()
     shopt -s nullglob globstar
 
     if ! tar --numeric-owner --owner=0 --group=0 --sort=name --mtime="${timestamp}" \
+            --exclude="${build_subdir}/src" \
+            --exclude="${build_subdir}/stage" \
+            --exclude="${build_subdir}/packager" \
             --transform "s|^${build_subdir}|${build_subdir}-${HOST_CPU}+git-${repo_version}${repo_modified}|" \
             -C "${PARENT_DIR}" \
             "${build_subdir}/${TARGET}" \
