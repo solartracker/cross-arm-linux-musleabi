@@ -1593,10 +1593,24 @@ case "${TARGET}" in
         ;;
 esac
 
+get_kernel_series() {
+    [ -n "$1" ] || return 1
+    local major="${1%%.*}"
+    local minor="${1#*.}"
+    minor="${minor%%.*}"
+    if (( major < 3 )) || (( major == 3 && minor == 0 )); then
+        echo "${major}.${minor}"
+    else
+        echo "${major}.x"
+    fi
+    return 0
+}
+
 PKG_NAME=linux
 PKG_VERSION=${LINUX_VERSION}
 PKG_SOURCE="${PKG_NAME}-${PKG_VERSION}.tar.xz"
-PKG_SOURCE_URL="https://www.kernel.org/pub/linux/kernel/v$(echo "$PKG_VERSION" | cut -d. -f1,2)/${PKG_SOURCE}"
+PKG_KERNEL_SERIES=$(get_kernel_series "$PKG_VERSION")
+PKG_SOURCE_URL="https://www.kernel.org/pub/linux/kernel/v${PKG_KERNEL_SERIES}/${PKG_SOURCE}"
 PKG_SOURCE_SUBDIR="${PKG_NAME}-${PKG_VERSION}"
 PKG_HASH=${LINUX_HASH}
 
