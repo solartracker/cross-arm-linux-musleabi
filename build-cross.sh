@@ -45,11 +45,6 @@ RELEASE_VERSION=0.3.0
 HOST_CPU="$(uname -m)"
 ARCHIVE_BASENAME="cross-${TARGET}-${HOST_CPU}"
 
-if [ -z "${TARGET}" ]; then
-    printf '\nNo target system: "%s"\n\n' "${TARGET}"
-    return 1
-fi
-
 CROSSBUILD_DIR="${SCRIPT_DIR}-build"
 TARGET_DIR="${CROSSBUILD_DIR}/${TARGET}"
 
@@ -61,6 +56,29 @@ CROSS_PREFIX=${TARGET}-
 
 STRIP=strip
 READELF=readelf
+
+case "${TARGET}" in
+    arm-linux-musleabi)
+        GCC_OPT="--with-arch=armv7-a --with-tune=cortex-a9 --with-float=soft --with-abi=aapcs-linux"
+        GCC_CXX_FLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfloat-abi=soft -mabi=aapcs-linux"
+        ;;
+    arm-linux-musleabihf)
+        GCC_OPT="--with-arch=armv7-a --with-tune=cortex-a9 --with-fpu=vfpv3-d16 --with-float=hard --with-abi=aapcs-linux"
+        GCC_CXX_FLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfpu=vfpv3-d16 -mfloat-abi=hard -mabi=aapcs-linux"
+        ;;
+    aarch64-linux-musl)
+        GCC_OPT="--with-arch=armv8-a --with-tune=generic --with-abi=lp64"
+        GCC_CXX_FLAGS="-march=armv8-a -mtune=generic -mabi=lp64"
+        ;;
+    '')
+        printf '\nMissing target system: "%s"\n\n' "${TARGET}"
+        return 1
+        ;;
+    *)
+        printf '\nUnrecognized target system: "%s"\n\n' "${TARGET}"
+        return 1
+        ;;
+esac
 
 case "${HOST_CPU}" in
     armv7l)
@@ -1709,24 +1727,8 @@ if [ ! -f "${PKG_BUILD_SUBDIR}/__package_installed" ]; then
     mkdir "${PKG_BUILD_SUBDIR}"
     cd "${PKG_BUILD_SUBDIR}"
 
-    case "${TARGET}" in
-        arm-linux-musleabi)
-            MUSL_CFLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfloat-abi=soft -mabi=aapcs-linux"
-            ;;
-        arm-linux-musleabihf)
-            MUSL_CFLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfpu=vfpv3-d16 -mfloat-abi=hard -mabi=aapcs-linux"
-            ;;
-        aarch64-linux-musl)
-            MUSL_CFLAGS="-march=armv8-a -mtune=generic -mabi=lp64"
-            ;;
-        *)
-            printf '\nUnrecognized target: "%s"\n\n' "${TARGET}"
-            exit 1
-            ;;
-    esac
-
     export CROSS_COMPILE=${CROSS_PREFIX}
-    export CFLAGS="${MUSL_CFLAGS}"
+    export CFLAGS="${GCC_CXX_FLAGS}"
 
     ../${PKG_SOURCE_SUBDIR}/configure \
         --target=${TARGET} \
@@ -1758,25 +1760,6 @@ if [ ! -f "${PKG_BUILD_SUBDIR}/__package_installed" ]; then
     rm -rf "${PKG_BUILD_SUBDIR}"
     mkdir "${PKG_BUILD_SUBDIR}"
     cd "${PKG_BUILD_SUBDIR}"
-
-    case "${TARGET}" in
-        arm-linux-musleabi)
-            GCC_OPT="--with-arch=armv7-a --with-tune=cortex-a9 --with-float=soft --with-abi=aapcs-linux"
-            GCC_CXX_FLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfloat-abi=soft -mabi=aapcs-linux"
-            ;;
-        arm-linux-musleabihf)
-            GCC_OPT="--with-arch=armv7-a --with-tune=cortex-a9 --with-fpu=vfpv3-d16 --with-float=hard --with-abi=aapcs-linux"
-            GCC_CXX_FLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfpu=vfpv3-d16 -mfloat-abi=hard -mabi=aapcs-linux"
-            ;;
-        aarch64-linux-musl)
-            GCC_OPT="--with-arch=armv8-a --with-tune=generic --with-abi=lp64"
-            GCC_CXX_FLAGS="-march=armv8-a -mtune=generic -mabi=lp64"
-            ;;
-        *)
-            printf '\nUnrecognized target: "%s"\n\n' "${TARGET}"
-            exit 1
-            ;;
-    esac
 
     ../${PKG_SOURCE_SUBDIR}/configure \
         --target=${TARGET} \
