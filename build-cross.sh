@@ -1289,15 +1289,42 @@ archive_build_directory()
     trap 'cleanup; exit 143' TERM
     trap 'cleanup' EXIT
     temp_path=$(mktemp "${cached_path}.XXXXXX")
+
+    shopt -s nullglob
+    set -o pipefail
+
+#    if ! tar --numeric-owner --owner=0 --group=0 --sort=name --mtime="${timestamp}" \
+#            --exclude="${build_subdir}/src" \
+#            --exclude="${build_subdir}/stage" \
+#            --exclude="${build_subdir}/packager" \
+#            --transform "s|^${build_subdir}|${build_subdir}-${HOST_CPU}+git-${repo_version}${repo_modified}|" \
+#            -C "${PARENT_DIR}" "${build_subdir}" \
+#            -cv | xz -zc -7e -T0 >"${temp_path}"; then
+#        return 1
+#    fi
+
+#    if ! tar --numeric-owner --owner=0 --group=0 --sort=name --mtime="${timestamp}" \
+#            --transform "s|^${build_subdir}|${build_subdir}-${HOST_CPU}+git-${repo_version}${repo_modified}|" \
+#            -C "${PARENT_DIR}" \
+#            "${build_subdir}/${TARGET}" \
+#            "${build_subdir}/bin/${TARGET}-"* \
+#            "${build_subdir}/share/"*"/${TARGET}-"* \
+#            "${build_subdir}/lib/gcc/${TARGET}" \
+#            "${build_subdir}/libexec/gcc/${TARGET}" \
+#            -cv | xz -zc -7e -T0 >"${temp_path}"; then
+#        return 1
+#    fi
+
     if ! tar --numeric-owner --owner=0 --group=0 --sort=name --mtime="${timestamp}" \
-            --exclude="${build_subdir}/src" \
-            --exclude="${build_subdir}/stage" \
-            --exclude="${build_subdir}/packager" \
             --transform "s|^${build_subdir}|${build_subdir}-${HOST_CPU}+git-${repo_version}${repo_modified}|" \
-            -C "${PARENT_DIR}" "${build_subdir}" \
+            -C "${PARENT_DIR}" \
+            "${build_subdir}/${TARGET}" \
+            "${build_subdir}/"*"/${TARGET}" \
+            "${build_subdir}/"*"/${TARGET}-"* \
             -cv | xz -zc -7e -T0 >"${temp_path}"; then
         return 1
     fi
+
 
     touch -d "${timestamp}" "${temp_path}" || return 1
     chmod 644 "${temp_path}" || return 1
