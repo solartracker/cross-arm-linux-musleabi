@@ -1061,6 +1061,10 @@ else
     # alternatively, the toolchain can be downloaded from Github. note that the version
     # number is the Github tag, instead of a 14 digit timestamp.
     case "${HOST_CPU}" in
+        aarch64)
+            # cross-arm-linux-musleabi-aarch64-0.2.2.tar.xz
+            PKG_HASH="3a0ee43f197a4722cbb1eb5f27cd37e07abb6e48bd005eee048e0b3294c3a1c7"
+            ;;
         armv7l)
             # cross-arm-linux-musleabi-armv7l-0.2.2.tar.xz
             PKG_HASH="8ecd47f9212ec26f07c53482fe4e5d08c753f5bc09b21098540dd6063d342f00"
