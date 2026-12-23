@@ -156,9 +156,6 @@ add_items_to_install_package "${PREFIX}/bin/gdb"
 return 0
 } #END create_install_package()
 
-
-#!/bin/sh
-
 ################################################################################
 # Host dependencies
 #
