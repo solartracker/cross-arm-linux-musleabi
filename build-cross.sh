@@ -37,83 +37,7 @@
 ################################################################################
 
 main() {
-#export TARGET=arm-linux-musleabi     # 32-bit ARMv7 soft-float + musl libc
-#export TARGET=arm-linux-musleabihf   # 32-bit ARMv7 hard-float + musl libc
-#export TARGET=aarch64-linux-musl     # 64-bit ARMv8 + musl libc
-
 RELEASE_VERSION=0.3.0
-HOST_CPU="$(uname -m)"
-ARCHIVE_BASENAME="cross-${TARGET}-${HOST_CPU}"
-
-CROSSBUILD_DIR="${SCRIPT_DIR}-build"
-TARGET_DIR="${CROSSBUILD_DIR}/${TARGET}"
-
-export PREFIX="${CROSSBUILD_DIR}"
-export HOST=${TARGET}
-export SYSROOT="${TARGET_DIR}/sysroot"
-
-CROSS_PREFIX=${TARGET}-
-
-STRIP=strip
-READELF=readelf
-
-case "${TARGET}" in
-    arm-linux-musleabi)
-        GCC_OPT="--with-arch=armv7-a --with-tune=cortex-a9 --with-float=soft --with-abi=aapcs-linux"
-        GCC_CXX_FLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfloat-abi=soft -mabi=aapcs-linux"
-        ;;
-    arm-linux-musleabihf)
-        GCC_OPT="--with-arch=armv7-a --with-tune=cortex-a9 --with-fpu=vfpv3-d16 --with-float=hard --with-abi=aapcs-linux"
-        GCC_CXX_FLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfpu=vfpv3-d16 -mfloat-abi=hard -mabi=aapcs-linux"
-        ;;
-    aarch64-linux-musl)
-        GCC_OPT="--with-arch=armv8-a --with-tune=generic --with-abi=lp64"
-        GCC_CXX_FLAGS="-march=armv8-a -mtune=generic -mabi=lp64"
-        ;;
-    '')
-        printf '\nMissing target system: "%s"\n\n' "${TARGET}"
-        return 1
-        ;;
-    *)
-        printf '\nUnrecognized target system: "%s"\n\n' "${TARGET}"
-        return 1
-        ;;
-esac
-
-case "${HOST_CPU}" in
-    armv7l)
-        case "${TARGET}" in
-            arm-linux-musleabi|arm-linux-musleabihf)
-                NATIVE_TARGET=true
-                ;;
-            *)
-                NATIVE_TARGET=false
-                ;;
-        esac
-        ;;
-    aarch64)
-        case "${TARGET}" in
-            aarch64-linux-musl)
-                NATIVE_TARGET=true
-                ;;
-            *)
-                NATIVE_TARGET=false
-                ;;
-        esac
-        ;;
-    *)
-        NATIVE_TARGET=false
-        ;;
-esac
-
-SRC_ROOT="${CROSSBUILD_DIR}/src/${TARGET}"
-STAGE="${CROSSBUILD_DIR}/stage/${TARGET}"
-
-BUILD_START_PATH="${CROSSBUILD_DIR}/.build_start"
-VERSION_PATH="${CROSSBUILD_DIR}/${TARGET}/VERSION"
-
-MAKE="make -j$(grep -c ^processor /proc/cpuinfo)" # parallelism
-#MAKE="make -j1"                                  # one job at a time
 
 check_dependencies
 
@@ -1338,7 +1262,7 @@ download_and_compile() {
 ( #BEGIN sub-shell
 export PATH="${CROSSBUILD_DIR}/bin:${PATH}"
 mkdir -p "${SRC_ROOT}"
-mkdir -p "${CROSSBUILD_DIR}"
+mkdir -p "${CROSSBUILD_DIR}/${TARGET}"
 mkdir -p "${STAGE}"
 set +x
 echo ""
@@ -1954,6 +1878,11 @@ return 0
 ################################################################################
 # Initialize
 #
+#export TARGET=arm-linux-musleabi     # 32-bit ARMv7 soft-float + musl libc
+#export TARGET=arm-linux-musleabihf   # 32-bit ARMv7 hard-float + musl libc
+#export TARGET=aarch64-linux-musl     # 64-bit ARMv8 + musl libc
+[ -n "${TARGET}" ] || exit 1
+
 PATH_CMD="$(readlink -f -- "$0")"
 SCRIPT_DIR="$(dirname -- "$(readlink -f -- "$0")")"
 PARENT_DIR="$(dirname -- "$(dirname -- "$(readlink -f -- "$0")")")"
@@ -1961,10 +1890,85 @@ CACHED_DIR="${PARENT_DIR}/solartracker-sources"
 FILE_DOWNLOADER='use_wget'
 #FILE_DOWNLOADER='use_curl'
 #FILE_DOWNLOADER='use_curl_socks5_proxy'; CURL_SOCKS5_PROXY="192.168.1.1:9150"
+
 set -e
 set -x
+
 # Workaround for autotools system name detection when cross-compiling
 SYSTEM="$(system_name "${SCRIPT_DIR}/files/config.guess")"
+
+CROSSBUILD_DIR="${SCRIPT_DIR}-build"
+TARGET_DIR="${CROSSBUILD_DIR}/${TARGET}"
+
+export PREFIX="${CROSSBUILD_DIR}"
+export HOST=${TARGET}
+export SYSROOT="${TARGET_DIR}/sysroot"
+
+CROSS_PREFIX=${TARGET}-
+
+STRIP=strip
+READELF=readelf
+
+HOST_CPU="$(uname -m)"
+ARCHIVE_BASENAME="cross-${TARGET}-${HOST_CPU}"
+
+case "${TARGET}" in
+    arm-linux-musleabi)
+        GCC_OPT="--with-arch=armv7-a --with-tune=cortex-a9 --with-float=soft --with-abi=aapcs-linux"
+        GCC_CXX_FLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfloat-abi=soft -mabi=aapcs-linux"
+        ;;
+    arm-linux-musleabihf)
+        GCC_OPT="--with-arch=armv7-a --with-tune=cortex-a9 --with-fpu=vfpv3-d16 --with-float=hard --with-abi=aapcs-linux"
+        GCC_CXX_FLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfpu=vfpv3-d16 -mfloat-abi=hard -mabi=aapcs-linux"
+        ;;
+    aarch64-linux-musl)
+        GCC_OPT="--with-arch=armv8-a --with-tune=generic --with-abi=lp64"
+        GCC_CXX_FLAGS="-march=armv8-a -mtune=generic -mabi=lp64"
+        ;;
+    '')
+        printf '\nMissing target system: "%s"\n\n' "${TARGET}"
+        return 1
+        ;;
+    *)
+        printf '\nUnrecognized target system: "%s"\n\n' "${TARGET}"
+        return 1
+        ;;
+esac
+
+case "${HOST_CPU}" in
+    armv7l)
+        case "${TARGET}" in
+            arm-linux-musleabi|arm-linux-musleabihf)
+                NATIVE_TARGET=true
+                ;;
+            *)
+                NATIVE_TARGET=false
+                ;;
+        esac
+        ;;
+    aarch64)
+        case "${TARGET}" in
+            aarch64-linux-musl)
+                NATIVE_TARGET=true
+                ;;
+            *)
+                NATIVE_TARGET=false
+                ;;
+        esac
+        ;;
+    *)
+        NATIVE_TARGET=false
+        ;;
+esac
+
+SRC_ROOT="${CROSSBUILD_DIR}/src/${TARGET}"
+STAGE="${CROSSBUILD_DIR}/stage/${TARGET}"
+
+BUILD_START_PATH="${CROSSBUILD_DIR}/.build_start"
+VERSION_PATH="${CROSSBUILD_DIR}/${TARGET}/VERSION"
+
+MAKE="make -j$(grep -c ^processor /proc/cpuinfo)" # parallelism
+#MAKE="make -j1"                                  # one job at a time
 
 ################################################################################
 # Enter main
