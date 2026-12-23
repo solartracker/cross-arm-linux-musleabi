@@ -110,7 +110,7 @@ SRC_ROOT="${CROSSBUILD_DIR}/src/${TARGET}"
 STAGE="${CROSSBUILD_DIR}/stage/${TARGET}"
 
 BUILD_START_PATH="${CROSSBUILD_DIR}/.build_start"
-VERSION_PATH="${CROSSBUILD_DIR}/VERSION"
+VERSION_PATH="${CROSSBUILD_DIR}/${TARGET}/VERSION"
 
 MAKE="make -j$(grep -c ^processor /proc/cpuinfo)" # parallelism
 #MAKE="make -j1"                                  # one job at a time
@@ -1224,7 +1224,8 @@ write_version_info()
         printf 'GIT_COMMIT             %s\n' "${repo_version}"
         printf 'GIT_COMMIT_TIME        %s\n' "${timestamp_local}"
         printf 'GIT_DIRTY              %s\n' "${repo_dirty}"
-        printf 'CPU_ARCHITECTURE       %s\n' "$(uname -m)"
+        printf 'HOST_CPU_ARCHITECTURE  %s\n' "$(uname -m)"
+        printf 'CROSS_COMPILER_TARGET  %s\n' "${TARGET}"
         printf '%s\n' '---------------------------------------------------------------'
         printf '%s\n' "${repo_status}"
         printf '%s\n' '---------------------------------------------------------------'
