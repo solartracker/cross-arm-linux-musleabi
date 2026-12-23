@@ -23,21 +23,24 @@
 ################################################################################
 
 main() {
+GDB_VERSION=17.1
+GDB_RELEASE=3
+GDB_HASH=14996f5f74c9f68f5a543fdc45bca7800207f91f92aeea6c2e791822c7c6d876
+if [ "${TARGET}" = "aarch64-linux-musl" ]; then
+    if ! linux_headers_version_at_least ${SYSROOT}/usr/include/linux/version.h 4 15 0; then
+        # GDB version is downgraded here because my aarch64 toolchain is compiled against
+        # Linux kernel 3.7.  And, Linux kernel 4.15 is needed to build the latest
+        # version of GDB with SVE support.
+        GDB_VERSION=8.1.1
+        GDB_RELEASE=1
+        GDB_HASH=97dcc3169bd430270fc29adb65145846a58c1b55cdbb73382a4a89307bdad03c
+    fi
+fi
+
 PKG_ROOT=gdb
-PKG_ROOT_VERSION="17.1"
-PKG_ROOT_RELEASE=2
-PKG_TARGET_CPU=armv7
+PKG_ROOT_VERSION=${GDB_VERSION}
+PKG_ROOT_RELEASE=${GDB_RELEASE}
 PKG_TARGET_VARIANT=
-
-export TARGET=arm-linux-musleabi
-CROSSBUILD_SUBDIR="cross-arm-linux-musleabi-build"
-CROSSBUILD_DIR="${PARENT_DIR}/${CROSSBUILD_SUBDIR}"
-TARGET_DIR="${CROSSBUILD_DIR}/${TARGET}"
-
-HOST_CPU="$(uname -m)"
-SYSROOT="${TARGET_DIR}/sysroot"
-export PREFIX="${SYSROOT}"
-export HOST=${TARGET}
 
 CROSS_PREFIX=${TARGET}-
 export CC=${CROSS_PREFIX}gcc
@@ -49,7 +52,56 @@ export OBJCOPY=${CROSS_PREFIX}objcopy
 export STRIP=${CROSS_PREFIX}strip
 export READELF=${CROSS_PREFIX}readelf
 
-CFLAGS_COMMON="-O3 -march=armv7-a -mtune=cortex-a9 -marm -mfloat-abi=soft -mabi=aapcs-linux -fomit-frame-pointer -ffunction-sections -fdata-sections -pipe -Wall -fPIC"
+case "${TARGET}" in
+    arm-linux-musleabi)
+        GCC_CXX_FLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfloat-abi=soft -mabi=aapcs-linux"
+        PKG_TARGET_CPU=armv7
+        ;;
+    arm-linux-musleabihf)
+        GCC_CXX_FLAGS="-march=armv7-a -mtune=cortex-a9 -marm -mfpu=vfpv3-d16 -mfloat-abi=hard -mabi=aapcs-linux"
+        PKG_TARGET_CPU=armv7hf
+        ;;
+    aarch64-linux-musl)
+        GCC_CXX_FLAGS="-march=armv8-a -mtune=generic -mabi=lp64"
+        PKG_TARGET_CPU=aarch64
+        ;;
+    '')
+        printf '\nMissing target system: "%s"\n\n' "${TARGET}"
+        return 1
+        ;;
+    *)
+        printf '\nUnrecognized target system: "%s"\n\n' "${TARGET}"
+        return 1
+        ;;
+esac
+
+case "${HOST_CPU}" in
+    armv7l)
+        case "${TARGET}" in
+            arm-linux-musleabi|arm-linux-musleabihf)
+                NATIVE_TARGET=true
+                ;;
+            *)
+                NATIVE_TARGET=false
+                ;;
+        esac
+        ;;
+    aarch64)
+        case "${TARGET}" in
+            aarch64-linux-musl)
+                NATIVE_TARGET=true
+                ;;
+            *)
+                NATIVE_TARGET=false
+                ;;
+        esac
+        ;;
+    *)
+        NATIVE_TARGET=false
+        ;;
+esac
+
+CFLAGS_COMMON="-O3 ${GCC_CXX_FLAGS} -fomit-frame-pointer -ffunction-sections -fdata-sections -pipe -Wall -fPIC"
 
 #CFLAGS_COMMON="-g3 -ggdb3 -O0 -fno-omit-frame-pointer -fno-inline -march=armv7-a -mtune=cortex-a9 -marm -mfloat-abi=soft -mabi=aapcs-linux -ffunction-sections -fdata-sections -pipe -Wall -fPIC"
 
@@ -58,16 +110,7 @@ export CXXFLAGS="${CFLAGS_COMMON} -std=gnu++17"
 export LDFLAGS="-L${PREFIX}/lib -Wl,--gc-sections"
 export CPPFLAGS="-I${PREFIX}/include -D_GNU_SOURCE"
 
-case "${HOST_CPU}" in
-    armv7l)
-        ARCH_NATIVE=true
-        ;;
-    *)
-        ARCH_NATIVE=false
-        ;;
-esac
-
-SRC_ROOT="${CROSSBUILD_DIR}/src/${PKG_ROOT}"
+SRC_ROOT="${CROSSBUILD_DIR}/src/${PKG_ROOT}/${TARGET}"
 STAGE_DIR="${CROSSBUILD_DIR}/stage/${PKG_ROOT}"
 PACKAGER_NAME="${PKG_ROOT}_${PKG_ROOT_VERSION}-${PKG_ROOT_RELEASE}_${PKG_TARGET_CPU}${PKG_TARGET_VARIANT}"
 PACKAGER_ROOT="${CROSSBUILD_DIR}/packager/${PKG_ROOT}/${PACKAGER_NAME}"
@@ -82,6 +125,10 @@ MAKE="make -j$(grep -c ^processor /proc/cpuinfo)" # parallelism
 export PKG_CONFIG="pkg-config"
 export PKG_CONFIG_LIBDIR="${PREFIX}/lib/pkgconfig"
 unset PKG_CONFIG_PATH
+
+check_dependencies
+
+restore_shared_libraries
 
 install_build_environment
 
@@ -108,6 +155,119 @@ add_items_to_install_package "${PREFIX}/bin/gdb"
 
 return 0
 } #END create_install_package()
+
+
+#!/bin/sh
+
+################################################################################
+# Host dependencies
+#
+check_dependencies()
+(
+    set +x
+    install_dependencies || return 1
+    return 0
+)
+
+prompt_install_choice()
+{
+    echo
+    echo "Host dependencies are missing or outdated."
+    echo "Choose an action:"
+    echo "  [y] Install now"
+    echo "  [n] Do not install (abort build)"
+    echo
+
+    printf "Selection [y/n]: "
+    read -r choice
+
+    case "$choice" in
+        y|Y)
+            return 0
+            ;;
+        n|N)
+            return 1
+            ;;
+        *)
+            echo "Invalid selection."
+            return 1
+            ;;
+    esac
+}
+
+install_dependencies()
+{
+    # List each package and optional minimum version.
+    # Example: "build-essential 12.9"
+
+    dependencies="
+build-essential
+binutils
+bison
+flex
+texinfo
+gawk
+perl
+patch
+file
+wget
+curl
+git
+tar
+libgmp-dev
+libmpfr-dev
+libmpc-dev
+libisl-dev
+zlib1g-dev
+cmake
+libexpat1-dev
+texinfo
+"
+
+    to_install=""
+
+    echo "[*] Checking dependencies..."
+
+    for entry in $dependencies; do
+        pkg=$entry
+        min_version=""
+
+        if installed_version=$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null); then
+            if [ -n "$min_version" ]; then
+                if dpkg --compare-versions "$installed_version" ge "$min_version"; then
+                    echo "[*] $pkg $installed_version is OK."
+                else
+                    echo "[*] $pkg $installed_version is too old (min $min_version)."
+                    to_install="$to_install $pkg"
+                fi
+            else
+                echo "[*] $pkg is installed."
+            fi
+        else
+            echo "[*] $pkg is missing."
+            to_install="$to_install $pkg"
+        fi
+    done
+
+    if [ -z "$to_install" ]; then
+        echo "[*] All dependencies satisfied."
+        return 0
+    fi
+
+    if ! prompt_install_choice; then
+        return 1
+    fi
+
+    echo "[*] Installing dependencies:$to_install"
+
+    sudo apt-get update || return 1
+
+    # Intentional word splitting: package names contain no whitespace.
+    # shellcheck disable=SC2086
+    sudo apt-get install -y $to_install || return 1
+
+    return 0
+}
 
 ################################################################################
 # CMake toolchain file
@@ -181,6 +341,39 @@ handle_configure_error()
 
     return ${rc}
 ) # END sub-shell
+
+linux_headers_version_at_least()
+{
+    [ -n "$1" ] || return 1
+    [ -n "$2" ] || return 1
+    [ -n "$3" ] || return 1
+    [ -n "$4" ] || return 1
+
+    local header="$1"
+    local required_major="$2"
+    local required_minor="$3"
+    local required_patch="$4"
+
+    local code major minor patch
+
+    [ -r "$header" ] || return 2
+
+    code=$(awk '$1 == "#define" && $2 == "LINUX_VERSION_CODE" {print $3; exit}' "$header")
+
+    [ -n "$code" ] || return 2
+
+    major=$((code / 65536))
+    minor=$(((code / 256) % 256))
+    patch=$((code % 256))
+
+    if [ "$major" -gt "$required_major" ]; then return 0; fi
+    if [ "$major" -lt "$required_major" ]; then return 1; fi
+
+    if [ "$minor" -gt "$required_minor" ]; then return 0; fi
+    if [ "$minor" -lt "$required_minor" ]; then return 1; fi
+
+    [ "$patch" -ge "$required_patch" ]
+}
 
 ################################################################################
 # Package management
@@ -693,7 +886,6 @@ unpack_archive()
 
     local source_path="$1"
     local target_dir="$2"
-    local top_dir="${target_dir%%/*}"
     local dir_tmp=""
 
     if [ ! -d "${target_dir}" ]; then
@@ -701,7 +893,7 @@ unpack_archive()
         trap 'cleanup; exit 130' INT
         trap 'cleanup; exit 143' TERM
         trap 'cleanup' EXIT
-        dir_tmp=$(mktemp -d "${top_dir}.XXXXXX")
+        dir_tmp=$(mktemp -d "${target_dir}.XXXXXX")
         mkdir -p "${dir_tmp}"
         if ! extract_package "${source_path}" "${dir_tmp}"; then
             return 1
@@ -712,6 +904,49 @@ unpack_archive()
                 mkdir -p "${target_dir}" || return 1
                 mv -f "${dir_tmp}"/* "${target_dir}"/ || return 1
             fi
+        fi
+        rm -rf "${dir_tmp}" || return 1
+        trap - EXIT INT TERM
+    fi
+
+    return 0
+) # END sub-shell
+
+unpack_archive_and_merge_into_target_directory()
+( # BEGIN sub-shell
+    [ -n "$1" ] || return 1
+    [ -n "$2" ] || return 1
+
+    local source_path="$1"
+    local target_dir="$2"
+    local dir_tmp=""
+
+    if [ -d "${target_dir}" ]; then
+        cleanup() { rm -rf "${dir_tmp}"; }
+        trap 'cleanup; exit 130' INT
+        trap 'cleanup; exit 143' TERM
+        trap 'cleanup' EXIT
+        dir_tmp=$(mktemp -d "${target_dir}.XXXXXX")
+        mkdir -p "${dir_tmp}"
+        if ! extract_package "${source_path}" "${dir_tmp}"; then
+            return 1
+        else
+            # merge directories
+            local source_dir=$(printf '%s\n' "$dir_tmp"/*/ | head -n 1)
+
+            find "$source_dir" -mindepth 1 -depth -exec sh -c '
+                src="$1"
+                dst="$2/${src#"$3"}"
+
+                if [ -d "$src" ]; then
+                    mkdir -p "$dst"
+                    rmdir "$src"
+                else
+                    mkdir -p "$(dirname "$dst")"
+                    mv -f "$src" "$dst"
+                fi
+            ' _ {} "$target_dir" "$source_dir" \;
+
         fi
         rm -rf "${dir_tmp}" || return 1
         trap - EXIT INT TERM
@@ -731,7 +966,6 @@ unpack_and_verify()
     local actual=""
     local sum_path="$(readlink -f "${source_path}").sum"
     local line=""
-    local top_dir="${target_dir%%/*}"
     local dir_tmp=""
 
     if [ ! -d "${target_dir}" ]; then
@@ -739,7 +973,7 @@ unpack_and_verify()
         trap 'cleanup; exit 130' INT
         trap 'cleanup; exit 143' TERM
         trap 'cleanup' EXIT
-        dir_tmp=$(mktemp -d "${top_dir}.XXXXXX")
+        dir_tmp=$(mktemp -d "${target_dir}.XXXXXX")
         mkdir -p "${dir_tmp}"
         if ! extract_package "${source_path}" "${dir_tmp}"; then
             return 1
@@ -1030,14 +1264,36 @@ add_items_to_install_package()
 
 ################################################################################
 # Install the build environment
-# ARM Linux musl Cross-Compiler v0.2.2
+# ARM Linux musl Cross-Compiler v0.3.0
 #
+check_toolchain()
+{
+    if [ ! -d "${SYSROOT}" ]; then
+        echo "Toolchain SYSROOT not found at ${SYSROOT}."
+        echo
+        return 1
+    fi
+
+    if [ ! -x "${CROSSBUILD_DIR}/bin/${TARGET}-gcc" ]; then
+        echo "Missing ${TARGET}-gcc in ${CROSSBUILD_DIR}/bin"
+        echo
+        return 1
+    fi
+
+    if [ ! -x "${PREFIX}/lib/libc.so" ]; then
+        echo "Missing libc.so in ${PREFIX}/lib"
+        echo
+        return 1
+    fi
+
+    return 0
+}
 install_build_environment() {
 ( #BEGIN sub-shell
-PKG_NAME=cross-arm-linux-musleabi
+PKG_NAME=cross-${TARGET}
 get_latest() { get_latest_package "${PKG_NAME}-${HOST_CPU}-" "??????????????" ".tar.xz"; }
 #PKG_VERSION="$(get_latest)" # this line will fail if you did not build a toolchain yourself
-PKG_VERSION=0.2.2 # this line will cause a toolchain to be downloaded from Github
+PKG_VERSION=0.3.0 # this line will cause a toolchain to be downloaded from Github
 PKG_SOURCE="${PKG_NAME}-${HOST_CPU}-${PKG_VERSION}.tar.xz"
 PKG_SOURCE_URL="https://github.com/solartracker/${PKG_NAME}/releases/download/${PKG_VERSION}/${PKG_SOURCE}"
 PKG_SOURCE_SUBDIR="${PKG_NAME}-${PKG_VERSION}"
@@ -1048,7 +1304,7 @@ if signature_file_exists "${PKG_SOURCE_PATH}"; then
     # file that was created automatically.  the version number is a 14 digit
     # timestamp and a symbolic link was automatically created for the release
     # asset that would normally have been downloaded. all this is done for you
-    # by the toolchain build script: build-arm-linux-musleabi.sh
+    # by the toolchain build script: build-cross.sh
     #
     # Example of what your sources directory might look like:
     # cross-arm-linux-musleabi-armv7l-20260120150840.tar.xz
@@ -1062,16 +1318,52 @@ else
     # number is the Github tag, instead of a 14 digit timestamp.
     case "${HOST_CPU}" in
         aarch64)
-            # cross-arm-linux-musleabi-aarch64-0.2.2.tar.xz
-            PKG_HASH="3a0ee43f197a4722cbb1eb5f27cd37e07abb6e48bd005eee048e0b3294c3a1c7"
+            case "${TARGET}" in
+                arm-linux-musleabi)
+                    # cross-arm-linux-musleabi-aarch64-0.3.0.tar.xz
+                    PKG_HASH="3796a877579a149065b1859a6309a888bdd18934c810b0bf962daa2bd4193c18"
+                    ;;
+                arm-linux-musleabihf)
+                    # cross-arm-linux-musleabihf-aarch64-0.3.0.tar.xz
+                    PKG_HASH="ccfe92ff0cce86893ab4b39b2097cff26983747f989f0e4baed708d03581986c"
+                    ;;
+                aarch64-linux-musl)
+                    # cross-aarch64-linux-musl-aarch64-0.3.0.tar.xz
+                    PKG_HASH="33e2f6dc594b64a032dbef4b9c1cbdf5defd93aceca3aec500510ed8cf413ebf"
+                    ;;
+            esac
             ;;
         armv7l)
-            # cross-arm-linux-musleabi-armv7l-0.2.2.tar.xz
-            PKG_HASH="8ecd47f9212ec26f07c53482fe4e5d08c753f5bc09b21098540dd6063d342f00"
+            case "${TARGET}" in
+                arm-linux-musleabi)
+                    # cross-arm-linux-musleabi-armv7l-0.3.0.tar.xz
+                    PKG_HASH=""
+                    ;;
+                arm-linux-musleabihf)
+                    # cross-arm-linux-musleabihf-armv7l-0.3.0.tar.xz
+                    PKG_HASH="a43003816571a0665701d5ae1abaf92902846e54ac841dfa1427e6ec2e9e4e09"
+                    ;;
+                aarch64-linux-musl)
+                    # cross-aarch64-linux-musl-armv7l-0.3.0.tar.xz
+                    PKG_HASH="c90b64527d4d5922421a250459abf470f5a3b234da538dbc1d2bb62f2c87f479"
+                    ;;
+            esac
             ;;
         x86_64)
-            # cross-arm-linux-musleabi-x86_64-0.2.2.tar.xz
-            PKG_HASH="ccdf14e6b0edfb66dd2004cb8fb10e660432ec96ea27b97f8d9471d63f5f4706"
+            case "${TARGET}" in
+                arm-linux-musleabi)
+                    # cross-arm-linux-musleabi-x86_64-0.3.0.tar.xz
+                    PKG_HASH="8af1b68f6a5de3bc208464bc5f6e37f716f936f397e04ed8235401a5f556a3d1"
+                    ;;
+                arm-linux-musleabihf)
+                    # cross-arm-linux-musleabihf-x86_64-0.3.0.tar.xz
+                    PKG_HASH="37d5c0868abc2d8f0bb6e53041fd0eacd99c5f4538a54aa3678582d014281c84"
+                    ;;
+                aarch64-linux-musl)
+                    # cross-aarch64-linux-musl-x86_64-0.3.0.tar.xz
+                    PKG_HASH="139b861972e1efce85439d89275ae0eeaa5a93fcd9cd0872863a0f613cef27c2"
+                    ;;
+            esac
             ;;
         *)
             echo "Unsupported CPU architecture: "${HOST_CPU} >&2
@@ -1080,29 +1372,26 @@ else
     esac
 fi
 
-# Check if toolchain exists and install it, if needed
-if [ ! -d "${CROSSBUILD_DIR}" ]; then
-    echo "Toolchain not found at ${CROSSBUILD_DIR}. Installing..."
+# Check if toolchain sysroot exists and install the toolchain, if needed
+if ! check_toolchain; then
+    echo "Toolchain components are missing. Installing toolchain..."
     echo ""
     cd ${PARENT_DIR}
     download_archive "${PKG_SOURCE_URL}" "${PKG_SOURCE}" "${CACHED_DIR}"
     verify_hash "${PKG_SOURCE_PATH}" "${PKG_HASH}"
-    unpack_archive "${PKG_SOURCE_PATH}" "${CROSSBUILD_DIR}"
+    if [ ! -d "${CROSSBUILD_DIR}" ]; then
+        unpack_archive "${PKG_SOURCE_PATH}" "${CROSSBUILD_DIR}"
+    else
+        unpack_archive_and_merge_into_target_directory "${PKG_SOURCE_PATH}" "${CROSSBUILD_DIR}"
+    fi
 fi
 
-# Check for required toolchain tools
-if [ ! -x "${CROSSBUILD_DIR}/bin/${TARGET}-gcc" ]; then
+# Check toolchain again
+if ! check_toolchain; then
     echo "ERROR: Toolchain installation appears incomplete."
-    echo "Missing ${TARGET}-gcc in ${CROSSBUILD_DIR}/bin"
-    echo ""
     exit 1
 fi
-if [ ! -x "${PREFIX}/lib/libc.so" ]; then
-    echo "ERROR: Toolchain installation appears incomplete."
-    echo "Missing libc.so in ${PREFIX}/lib"
-    echo ""
-    exit 1
-fi
+
 ) #END sub-shell
 } #END install_build_environment()
 
@@ -1525,14 +1814,14 @@ fi
 )
 
 ################################################################################
-# gdb-17.1
+# gdb
 (
 PKG_NAME=gdb
-PKG_VERSION=17.1
+PKG_VERSION=${GDB_VERSION}
 PKG_SOURCE="${PKG_NAME}-${PKG_VERSION}.tar.xz"
 PKG_SOURCE_URL="https://ftp.gnu.org/gnu/gdb/${PKG_SOURCE}"
 PKG_SOURCE_SUBDIR="${PKG_NAME}-${PKG_VERSION}"
-PKG_HASH="14996f5f74c9f68f5a543fdc45bca7800207f91f92aeea6c2e791822c7c6d876"
+PKG_HASH=${GDB_HASH}
 
 mkdir -p "${SRC_ROOT}/${PKG_NAME}"
 cd "${SRC_ROOT}/${PKG_NAME}"
@@ -1544,13 +1833,16 @@ if [ ! -f "${PKG_SOURCE_SUBDIR}/__package_installed" ]; then
     unpack_archive "${PKG_SOURCE}" "${PKG_SOURCE_SUBDIR}"
     cd "${PKG_SOURCE_SUBDIR}"
 
-    apply_patches "${SCRIPT_DIR}/patches/${PKG_NAME}/gdb-17.1/solartracker" "."
+    apply_patches "${SCRIPT_DIR}/patches/${PKG_NAME}/${PKG_SOURCE_SUBDIR}/solartracker" "."
 
     hide_shared_libraries
 
+    export gl_cv_func_working_strerror=yes
+    export gl_cv_func_strerror_0_works=yes
     ./configure \
-        --prefix="${PREFIX}" \
+        --build="${SYSTEM}" \
         --host="${HOST}" \
+        --prefix="${PREFIX}" \
         --enable-static \
         --disable-shared \
         --with-static-standard-libraries \
@@ -1603,6 +1895,11 @@ return 0
 ################################################################################
 # Initialize
 #
+#export TARGET=arm-linux-musleabi     # 32-bit ARMv7 soft-float + musl libc
+#export TARGET=arm-linux-musleabihf   # 32-bit ARMv7 hard-float + musl libc
+#export TARGET=aarch64-linux-musl     # 64-bit ARMv8 + musl libc
+[ -n "${TARGET}" ] || exit 1
+
 PATH_CMD="$(readlink -f -- "$0")"
 SCRIPT_DIR="$(dirname -- "$(readlink -f -- "$0")")"
 PARENT_DIR="$(dirname -- "$(dirname -- "$(readlink -f -- "$0")")")"
@@ -1614,6 +1911,15 @@ set -e
 set -x
 # Workaround for autotools system name detection when cross-compiling
 SYSTEM="$(system_name "${SCRIPT_DIR}/files/config.guess")"
+
+CROSSBUILD_SUBDIR="solartracker-cross-build"
+CROSSBUILD_DIR="${PARENT_DIR}/${CROSSBUILD_SUBDIR}"
+TARGET_DIR="${CROSSBUILD_DIR}/${TARGET}"
+
+HOST_CPU="$(uname -m)"
+SYSROOT="${TARGET_DIR}/sysroot"
+export PREFIX="${SYSROOT}"
+export HOST=${TARGET}
 
 ################################################################################
 # Enter main
