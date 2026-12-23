@@ -159,12 +159,11 @@ return 0
 ################################################################################
 # Host dependencies
 #
-check_dependencies()
-(
+( # BEGIN sub-shell
     set +x
     install_dependencies || return 1
     return 0
-)
+) # END sub-shell
 
 prompt_install_choice()
 {

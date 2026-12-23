@@ -60,7 +60,8 @@ check_dependencies()
     return 0
 ) # END sub-shell
 
-prompt_install_choice() {
+prompt_install_choice()
+{
     echo
     echo "Host dependencies are missing or outdated."
     echo "Choose an action:"
@@ -68,7 +69,8 @@ prompt_install_choice() {
     echo "  [n] Do not install (abort build)"
     echo
 
-    read -r -p "Selection [y/n]: " choice
+    printf "Selection [y/n]: "
+    read -r choice
 
     case "$choice" in
         y|Y)
@@ -82,60 +84,63 @@ prompt_install_choice() {
             return 1
             ;;
     esac
-    return 0
 }
 
-install_dependencies() {
+install_dependencies()
+{
+    # List each package and optional minimum version.
+    # Example: "build-essential 12.9"
 
-    # list each package and optional minimum version
-    # example: "build-essential 12.9"
-    local dependencies=(
-        "build-essential"
-        "binutils"
-        "bison"
-        "flex"
-        "texinfo"
-        "gawk"
-        "perl"
-        "patch"
-        "file"
-        "wget"
-        "curl"
-        "git"
-        "tar"
-        "libgmp-dev"
-        "libmpfr-dev"
-        "libmpc-dev"
-        "libisl-dev"
-        "zlib1g-dev"
-        "cmake"
-        "libexpat1-dev"
-    )
-    local to_install=()
+    dependencies="
+build-essential
+binutils
+bison
+flex
+texinfo
+gawk
+perl
+patch
+file
+wget
+curl
+git
+tar
+libgmp-dev
+libmpfr-dev
+libmpc-dev
+libisl-dev
+zlib1g-dev
+cmake
+libexpat1-dev
+texinfo
+"
+
+    to_install=""
 
     echo "[*] Checking dependencies..."
-    for entry in "${dependencies[@]}"; do
-        local pkg min_version installed_version
-        read -r pkg min_version <<< "$entry"
 
-        if installed_version="$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null)"; then
+    for entry in $dependencies; do
+        pkg=$entry
+        min_version=""
+
+        if installed_version=$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null); then
             if [ -n "$min_version" ]; then
                 if dpkg --compare-versions "$installed_version" ge "$min_version"; then
                     echo "[*] $pkg $installed_version is OK."
                 else
                     echo "[*] $pkg $installed_version is too old (min $min_version)."
-                    to_install+=("$pkg")
+                    to_install="$to_install $pkg"
                 fi
             else
                 echo "[*] $pkg is installed."
             fi
         else
             echo "[*] $pkg is missing."
-            to_install+=("$pkg")
+            to_install="$to_install $pkg"
         fi
     done
 
-    if [ "${#to_install[@]}" -eq 0 ]; then
+    if [ -z "$to_install" ]; then
         echo "[*] All dependencies satisfied."
         return 0
     fi
@@ -144,9 +149,13 @@ install_dependencies() {
         return 1
     fi
 
-    echo "[*] Installing dependencies: ${to_install[*]}"
-    sudo apt-get update
-    sudo apt-get install -y "${to_install[@]}"
+    echo "[*] Installing dependencies:$to_install"
+
+    sudo apt-get update || return 1
+
+    # Intentional word splitting: package names contain no whitespace.
+    # shellcheck disable=SC2086
+    sudo apt-get install -y $to_install || return 1
 
     return 0
 }
