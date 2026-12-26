@@ -1318,15 +1318,15 @@ else
             case "${TARGET}" in
                 arm-linux-musleabi)
                     # cross-arm-linux-musleabi-aarch64-0.3.0.tar.xz
-                    PKG_HASH="3796a877579a149065b1859a6309a888bdd18934c810b0bf962daa2bd4193c18"
+                    PKG_HASH="e2c58b2b7bcf559da18e2c4803cf15b26d1e9a893fdf22a29c3584b5ae4c89eb"
                     ;;
                 arm-linux-musleabihf)
                     # cross-arm-linux-musleabihf-aarch64-0.3.0.tar.xz
-                    PKG_HASH="ccfe92ff0cce86893ab4b39b2097cff26983747f989f0e4baed708d03581986c"
+                    PKG_HASH="0698ff1a70f69c4ee6f2c088eb22e5f8b1f3adfff59a03b22730c3070fddfb65"
                     ;;
                 aarch64-linux-musl)
                     # cross-aarch64-linux-musl-aarch64-0.3.0.tar.xz
-                    PKG_HASH="33e2f6dc594b64a032dbef4b9c1cbdf5defd93aceca3aec500510ed8cf413ebf"
+                    PKG_HASH="b138aa2f0688058b44964b3c15ff3f1203d0a0ad639f84692b2fb3779faf3483"
                     ;;
             esac
             ;;
@@ -1334,15 +1334,15 @@ else
             case "${TARGET}" in
                 arm-linux-musleabi)
                     # cross-arm-linux-musleabi-armv7l-0.3.0.tar.xz
-                    PKG_HASH=""
+                    PKG_HASH="04c9921292c1578a57bb2b3c375919d42f906acc98ae7b0de75837b25dad5cc7"
                     ;;
                 arm-linux-musleabihf)
                     # cross-arm-linux-musleabihf-armv7l-0.3.0.tar.xz
-                    PKG_HASH="a43003816571a0665701d5ae1abaf92902846e54ac841dfa1427e6ec2e9e4e09"
+                    PKG_HASH="3379c3255e49444f9ba9e5bc39b3d479f3395ca0a5ce8a81d6d8df67b788fa99"
                     ;;
                 aarch64-linux-musl)
                     # cross-aarch64-linux-musl-armv7l-0.3.0.tar.xz
-                    PKG_HASH="c90b64527d4d5922421a250459abf470f5a3b234da538dbc1d2bb62f2c87f479"
+                    PKG_HASH="7a018376a99728bfa1c621fe4d56a43b45018ae839cb380976b6f46fb88cf955"
                     ;;
             esac
             ;;
@@ -1350,15 +1350,15 @@ else
             case "${TARGET}" in
                 arm-linux-musleabi)
                     # cross-arm-linux-musleabi-x86_64-0.3.0.tar.xz
-                    PKG_HASH="8af1b68f6a5de3bc208464bc5f6e37f716f936f397e04ed8235401a5f556a3d1"
+                    PKG_HASH="ff2751385e947ae9a08d0b21a9513fd69a49f49851133b1083a557efcd3eeb74"
                     ;;
                 arm-linux-musleabihf)
                     # cross-arm-linux-musleabihf-x86_64-0.3.0.tar.xz
-                    PKG_HASH="37d5c0868abc2d8f0bb6e53041fd0eacd99c5f4538a54aa3678582d014281c84"
+                    PKG_HASH="06af531aadc092d9d9da921b02d85e0e11a16ea07745e6337f629b28e3b5d061"
                     ;;
                 aarch64-linux-musl)
                     # cross-aarch64-linux-musl-x86_64-0.3.0.tar.xz
-                    PKG_HASH="139b861972e1efce85439d89275ae0eeaa5a93fcd9cd0872863a0f613cef27c2"
+                    PKG_HASH="48da852c552bfd98fab79ec1a4a8ef67f4bf68d3e7c45039627a179d34d5f4a1"
                     ;;
             esac
             ;;
